@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#E9EDE6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101A1C" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quiet Solitaire">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Quiet Solitaire</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Figtree:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout: one screen. Game switch on top, a strip of counts, the table filling the
+     leftover space, and a row of thumb buttons for the current game at the bottom. */
+  --bg:#E9EDE6;
+  --well:#C9D2C9;
+  --slot:#B7C3B8;
+  --ink:#1C2A2B;
+  --muted:#5A6B68;
+  --accent:#1B7A52;
+  --on-accent:#FFFFFF;
+  --card:#FBFCF8; --card-ink:#1C2A2B; --card-edge:#9FACA1; --red:#CC3526;
+  --back1:#1B7A52; --back2:#135C3D;
+  --tile:#F6F1E3; --tile-edge:#C4B994;
+  --display:'Bungee','Arial Black',Impact,sans-serif;
+  --body:'Figtree',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#101A1C; --well:#091012; --slot:#1B2B2E; --ink:#E6EEEA; --muted:#8CA09C;
+    --accent:#5FCB8E; --on-accent:#0B1416; --card-edge:#000000; --tile-edge:#8F8466;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101A1C; --well:#091012; --slot:#1B2B2E; --ink:#E6EEEA; --muted:#8CA09C;
+  --accent:#5FCB8E; --on-accent:#0B1416; --card-edge:#000000; --tile-edge:#8F8466;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg);color:var(--ink);font-family:var(--body);
+  overscroll-behavior:none;overflow:hidden;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none !important}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+#app{height:100%;max-width:520px;margin:0 auto;padding:10px 16px 12px;display:flex;flex-direction:column;gap:8px}
+
+.modes{display:flex;background:var(--well);border-radius:999px;padding:3px}
+.modes button{flex:1;height:34px;border-radius:999px;font-weight:700;font-size:14px;color:var(--muted)}
+.modes button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+
+.strip{display:flex;align-items:flex-end;gap:16px}
+.stat{display:flex;flex-direction:column;gap:2px;min-width:48px}
+.stat .lab{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.stat .val{font-family:var(--display);font-size:19px;line-height:1;font-variant-numeric:tabular-nums}
+#v1{color:var(--accent)}
+#newgame{margin-left:auto;height:36px;padding:0 14px;border-radius:10px;background:var(--well);font-weight:700;font-size:14px;white-space:nowrap}
+
+#stage{flex:1;min-height:0;position:relative;touch-action:none}
+#board{position:relative;width:100%;height:100%;touch-action:none}
+#extras{position:absolute;inset:0;z-index:0;pointer-events:none}
+#extras .slot{pointer-events:auto}
+
+/* playing cards */
+.card{position:absolute;left:0;top:0;width:var(--cw);height:var(--ch);transition:transform .16s ease-out;touch-action:none}
+.card.drag{transition:none}
+.card .in{
+  position:relative;width:100%;height:100%;overflow:hidden;border-radius:calc(var(--cw) * .12);
+  background:var(--card);color:var(--card-ink);font-weight:800;
+  box-shadow:0 0 0 1px var(--card-edge), 0 1px 2px rgba(0,0,0,.22);
+}
+.card.red .in{color:var(--red)}
+.card .tl{position:absolute;left:calc(var(--cw) * .08);top:calc(var(--cw) * .02);font-size:var(--fs);line-height:1.15;white-space:nowrap;letter-spacing:-.05em}
+.card .big{position:absolute;left:0;right:0;bottom:calc(var(--ch) * .07);text-align:center;font-size:calc(var(--cw) * .6);line-height:1}
+.card.down .in{background:repeating-linear-gradient(45deg,var(--back1) 0 4px,var(--back2) 4px 8px);box-shadow:0 0 0 1px var(--card-edge), inset 0 0 0 2px var(--card)}
+.card.down .tl,.card.down .big{display:none}
+.card.nope .in{animation:nope .26s}
+.card.static{pointer-events:none;transition:none}
+@keyframes nope{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.slot{
+  position:absolute;left:0;top:0;width:var(--cw);height:var(--ch);border-radius:calc(var(--cw) * .12);
+  background:var(--slot);opacity:.7;display:grid;place-items:center;color:var(--muted);font-weight:800;font-size:calc(var(--cw) * .42);
+}
+
+/* mahjong tiles */
+.tile{
+  position:absolute;width:var(--tw);height:var(--th);border-radius:calc(var(--tw) * .14);background:var(--tile);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.2), 2px 3px 0 var(--tile-edge), 3px 4px 0 rgba(0,0,0,.4);
+}
+.tile svg{display:block;width:100%;height:100%;pointer-events:none}
+.tile.blocked::after{content:'';position:absolute;inset:0;border-radius:inherit;background:rgba(30,42,40,.3);pointer-events:none}
+.tile.sel{background:#FFDF7E;box-shadow:inset 0 0 0 3px #C8372B, 2px 3px 0 var(--tile-edge), 3px 4px 0 rgba(0,0,0,.4)}
+.tile.hint{animation:hint .5s ease-in-out 3}
+.tile.nope{animation:nope .26s}
+.tile.gone{display:none}
+@keyframes hint{50%{background:#9FE3BD}}
+
+#bar{height:48px;flex:none;display:flex;gap:8px}
+#bar button{flex:1;border-radius:14px;background:var(--well);font-weight:700;font-size:15px;white-space:nowrap}
+#bar button:active{background:var(--slot)}
+#bar button:disabled{opacity:.45}
+#bar button.go{background:var(--accent);color:var(--on-accent)}
+
+#veil{
+  position:absolute;inset:0;display:grid;place-items:center;z-index:20000;
+  background:color-mix(in srgb, var(--bg) 84%, transparent);border-radius:12px;
+}
+.vcard{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:16px;max-width:290px}
+.vcard h2{font-family:var(--display);font-weight:400;font-size:24px;line-height:1.1;margin:0;text-wrap:balance}
+.vcard p{margin:0;color:var(--muted);font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums}
+.vcard button{margin-top:6px;height:48px;padding:0 28px;border-radius:14px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:16px}
+
+#toast{
+  position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:21000;pointer-events:none;display:none;
+  padding:12px 18px;border-radius:14px;background:#101A1C;color:#F4F7F2;font-weight:700;font-size:15px;text-align:center;
+  max-width:260px;box-shadow:0 10px 24px rgba(0,0,0,.3);
+}
+#toast.show{display:block;animation:toast 2s ease-out forwards}
+@keyframes toast{0%{opacity:0}10%{opacity:1}80%{opacity:1}100%{opacity:0}}
+
+@media (prefers-reduced-motion: reduce){
+  .card{transition:none}
+  .card.nope .in,.tile.nope,.tile.hint{animation:none}
+  .tile.hint{background:#9FE3BD}
+}
+</style>
+</head>
+<body data-mode="k">
+<div id="app">
+  <h1 class="vh">Quiet Solitaire</h1>
+  <div class="modes" role="group" aria-label="Game">
+    <button id="mode-k" type="button" aria-pressed="true">Klondike</button>
+    <button id="mode-s" type="button" aria-pressed="false">Spider</button>
+    <button id="mode-m" type="button" aria-pressed="false">Mahjong</button>
+  </div>
+
+  <div class="strip">
+    <div class="stat"><span class="lab" id="l1">Moves</span><span class="val" id="v1">0</span></div>
+    <div class="stat"><span class="lab" id="l2">Stock</span><span class="val" id="v2">0</span></div>
+    <div class="stat"><span class="lab" id="l3">Won</span><span class="val" id="v3">0</span></div>
+    <button id="newgame" type="button">New game</button>
+  </div>
+
+  <div id="stage">
+    <div id="board" aria-label="Game table"></div>
+    <div id="toast" role="status"></div>
+    <div id="veil" hidden>
+      <div class="vcard">
+        <h2 id="veil-title"></h2>
+        <p id="veil-sub"></p>
+        <button id="veil-btn" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="bar" aria-label="Controls"></div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var $ = function(s){ return document.querySelector(s); };
+var store = {
+  get: function(k, d){ try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set: function(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+var fmt = function(n){ return Number(n || 0).toLocaleString('en-US'); };
+var rnd = function(n){ return Math.floor(Math.random() * n); };
+function shuffle(a){ for (var i = a.length - 1; i > 0; i--){ var j = rnd(i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+
+var board = $('#board'), stage = $('#stage'), bar = $('#bar');
+var S = null;                               // saved state: {mode, k, s, m, wins}
+var U = {k: [], s: [], m: []};              // undo snapshots, kept in memory only
+var SUIT = ['♠︎', '♥︎', '♦︎', '♣︎'];
+var RANK = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+var els = {}, pos = {}, loc = {}, seen = {}, extras = null, G = {};
+var isRed = function(s){ return s === 1 || s === 2; };
+
+function save(){ store.set('qs-state', S); }
+function snap(){ var u = U[S.mode]; u.push(JSON.stringify(S[S.mode])); if (u.length > 300) u.shift(); }
+var toastT = 0;
+function toast(msg){
+  var el = $('#toast'); el.textContent = msg;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(function(){ el.classList.remove('show'); }, 2100);
+}
+
+/* ================= cards: shared drawing ================= */
+function geo(){
+  var W = board.clientWidth, H = board.clientHeight, k = S.mode === 'k', cols = k ? 7 : 10, gap = k ? 5 : 3;
+  var cw = Math.floor((W - gap * (cols - 1)) / cols);
+  cw = Math.max(18, Math.min(cw, k ? 72 : 56));
+  var ch = Math.round(cw * 1.4);
+  G = {W: W, H: H, cols: cols, gap: gap, cw: cw, ch: ch, x0: Math.floor((W - (cols * cw + (cols - 1) * gap)) / 2), tabY: ch + 10};
+  board.style.setProperty('--cw', cw + 'px');
+  board.style.setProperty('--ch', ch + 'px');
+  board.style.setProperty('--fs', Math.max(10, Math.round(cw * (k ? 0.34 : 0.4))) + 'px');
+}
+function colX(j){ return G.x0 + j * (G.cw + G.gap); }
+function cardHTML(c){ return '<div class="in"><span class="tl">' + RANK[c.r] + SUIT[c.s] + '</span><span class="big">' + SUIT[c.s] + '</span></div>'; }
+function mkCard(c){
+  var el = document.createElement('div');
+  el.className = 'card' + (isRed(c.s) ? ' red' : '');
+  el.dataset.id = c.id;
+  el.innerHTML = cardHTML(c);
+  board.appendChild(el); els[c.id] = el;
+  return el;
+}
+function put(c, x, y, z, where){
+  var el = els[c.id] || mkCard(c);
+  el.style.display = '';
+  el.classList.toggle('down', !c.up);
+  el.classList.remove('drag');
+  el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  el.style.zIndex = z;
+  pos[c.id] = {x: x, y: y}; loc[c.id] = where; seen[c.id] = 1;
+}
+function slot(x, y, label, name){
+  var d = document.createElement('div');
+  d.className = 'slot'; d.dataset.slot = name; d.textContent = label;
+  d.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  extras.appendChild(d);
+}
+function begin(){ pos = {}; loc = {}; seen = {}; extras.innerHTML = ''; }
+function end(){ for (var id in els) if (!seen[id]) els[id].style.display = 'none'; }
+function fan(pile){
+  var up = Math.round(G.ch * (S.mode === 'k' ? 0.34 : 0.42)), dn = Math.round(G.ch * 0.16);
+  var avail = G.H - G.tabY - G.ch - 2, nUp = 0, nDn = 0, i;
+  for (i = 0; i < pile.length - 1; i++){ if (pile[i].up) nUp++; else nDn++; }
+  if (nDn * dn + nUp * up > avail && nUp){
+    up = Math.max(Math.round(G.ch * 0.2), Math.floor((avail - nDn * dn) / nUp));
+    if (nDn * dn + nUp * up > avail && nDn) dn = Math.max(3, Math.floor((avail - nUp * up) / nDn));
+  }
+  var ys = [], y = G.tabY;
+  for (i = 0; i < pile.length; i++){ ys.push(y); y += pile[i].up ? up : dn; }
+  return ys;
+}
+function nope(ids){
+  ids.forEach(function(id){
+    var el = els[id]; if (!el) return;
+    el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope');
+    setTimeout(function(){ el.classList.remove('nope'); }, 300);
+  });
+}
+function pileOf(g, L){ return L.p === 't' ? g.t[L.i] : L.p === 'f' ? g.f[L.i] : L.p === 'w' ? g.waste : g.stock; }
+
+/* ================= Klondike ================= */
+function newK(draw){
+  var d = [], s, r, i, j, t = [];
+  for (s = 0; s < 4; s++) for (r = 1; r <= 13; r++) d.push({id: s * 13 + r - 1, s: s, r: r, up: false});
+  shuffle(d);
+  for (i = 0; i < 7; i++){ t.push([]); for (j = 0; j <= i; j++) t[i].push(d.pop()); t[i][i].up = true; }
+  return {stock: d, waste: [], f: [[], [], [], []], t: t, moves: 0, won: false, draw: draw === 3 ? 3 : 1};
+}
+function renderK(){
+  var g = S.k, i;
+  begin();
+  for (i = 0; i < 4; i++){
+    slot(colX(i), 0, 'A', 'f' + i);
+    g.f[i].forEach(function(c, j){ put(c, colX(i), 0, 10 + j, {p: 'f', i: i, j: j}); });
+  }
+  slot(colX(6), 0, g.waste.length ? '↻' : '', 'stock');
+  g.stock.forEach(function(c, j){ put(c, colX(6), 0, 10 + j, {p: 'k', i: 0, j: j}); });
+  var n = g.waste.length, sh = g.draw === 3 ? Math.round(G.cw * 0.4) : 0;
+  g.waste.forEach(function(c, j){ put(c, colX(5) - Math.min(n - 1 - j, 2) * sh, 0, 10 + j, {p: 'w', i: 0, j: j}); });
+  for (i = 0; i < 7; i++){
+    slot(colX(i), G.tabY, '', 't' + i);
+    var ys = fan(g.t[i]);
+    g.t[i].forEach(function(c, j){ put(c, colX(i), ys[j], 10 + j, {p: 't', i: i, j: j}); });
+  }
+  end();
+}
+function kDrawRaw(g){
+  if (!g.stock.length){
+    if (!g.waste.length) return false;
+    while (g.waste.length){ var w = g.waste.pop(); w.up = false; g.stock.push(w); }
+    return true;
+  }
+  for (var k = 0; k < g.draw && g.stock.length; k++){ var c = g.stock.pop(); c.up = true; g.waste.push(c); }
+  return true;
+}
+function kDraw(){
+  var g = S.k;
+  if (!g.stock.length && !g.waste.length) return;
+  snap(); kDrawRaw(g); g.moves++; after();
+}
+function kCanFinish(g){
+  if (g.won) return false;
+  if (!g.t.every(function(p){ return p.every(function(c){ return c.up; }); })) return false;
+  return g.draw === 1 || (!g.stock.length && !g.waste.length);
+}
+var finT = 0;
+function kFinish(){
+  var g = S.k, guard = 0;
+  if (!kCanFinish(g) || finT) return;
+  snap();
+  finT = setInterval(function(){
+    g = S.k;
+    if (S.mode !== 'k' || g.won || guard++ > 900){ clearInterval(finT); finT = 0; return; }
+    var srcs = g.t.concat([g.waste]), done = false;
+    for (var a = 0; a < srcs.length && !done; a++){
+      var p = srcs[a]; if (!p.length) continue;
+      var c = p[p.length - 1];
+      for (var i = 0; i < 4; i++){
+        if (canDrop([c], {p: 'f', i: i})){ p.pop(); g.f[i].push(c); done = true; break; }
+      }
+    }
+    if (!done && !kDrawRaw(g)){ clearInterval(finT); finT = 0; return; }
+    g.moves++; after();
+  }, 70);
+}
+
+/* ================= Spider ================= */
+function newS(suits){
+  var list = suits === 4 ? [0, 1, 2, 3] : suits === 2 ? [0, 1] : [0], reps = 8 / list.length, d = [], id = 0, a, b, r, i, j, t = [];
+  for (a = 0; a < reps; a++) for (b = 0; b < list.length; b++) for (r = 1; r <= 13; r++) d.push({id: id++, s: list[b], r: r, up: false});
+  shuffle(d);
+  for (i = 0; i < 10; i++){
+    t.push([]);
+    for (j = 0; j < (i < 4 ? 6 : 5); j++) t[i].push(d.pop());
+    t[i][t[i].length - 1].up = true;
+  }
+  return {stock: d, t: t, done: [], moves: 0, won: false, suits: list.length};
+}
+function renderS(){
+  var g = S.s, i;
+  begin();
+  g.done.forEach(function(s, k){
+    var d = document.createElement('div');
+    d.className = 'card static' + (isRed(s) ? ' red' : '');
+    d.innerHTML = cardHTML({r: 13, s: s});
+    d.style.transform = 'translate(' + (colX(0) + k * Math.round(G.cw * 0.55)) + 'px,0px)';
+    d.style.zIndex = k + 1;
+    extras.appendChild(d);
+  });
+  if (!g.stock.length) slot(colX(9), 0, '', 'stock');
+  g.stock.forEach(function(c, j){ put(c, colX(9) - Math.floor(j / 10) * Math.round(G.cw * 0.28), 0, 10 + j, {p: 'k', i: 0, j: j}); });
+  for (i = 0; i < 10; i++){
+    slot(colX(i), G.tabY, '', 't' + i);
+    var ys = fan(g.t[i]);
+    g.t[i].forEach(function(c, j){ put(c, colX(i), ys[j], 10 + j, {p: 't', i: i, j: j}); });
+  }
+  end();
+}
+function sSweep(g, cols){
+  cols.forEach(function(i){
+    var p = g.t[i];
+    while (p.length >= 13){
+      var top = p.slice(p.length - 13), ok = true;
+      for (var k = 0; k < 13; k++) if (!top[k].up || top[k].s !== top[0].s || top[k].r !== 13 - k){ ok = false; break; }
+      if (!ok) break;
+      p.splice(p.length - 13); g.done.push(top[0].s);
+      if (p.length) p[p.length - 1].up = true;
+    }
+  });
+}
+function sDeal(){
+  var g = S.s;
+  if (!g.stock.length) return;
+  var total = g.t.reduce(function(a, p){ return a + p.length; }, 0);
+  if (total >= 10 && g.t.some(function(p){ return !p.length; })){ toast('Fill every empty column before dealing'); return; }
+  snap();
+  for (var i = 0; i < 10 && g.stock.length; i++){ var c = g.stock.pop(); c.up = true; g.t[i].push(c); }
+  g.moves++;
+  sSweep(g, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  after();
+}
+
+/* ================= cards: shared rules and input ================= */
+function runFor(id){
+  var L = loc[id]; if (!L) return null;
+  var g = S[S.mode], pile, j;
+  if (S.mode === 'k'){
+    if (L.p === 't'){ pile = g.t[L.i]; return pile[L.j].up ? pile.slice(L.j) : null; }
+    if (L.p === 'w') return L.j === g.waste.length - 1 ? [g.waste[L.j]] : null;
+    if (L.p === 'f') return L.j === g.f[L.i].length - 1 ? [g.f[L.i][L.j]] : null;
+    return null;
+  }
+  if (L.p !== 't') return null;
+  pile = g.t[L.i];
+  for (j = L.j; j < pile.length; j++){
+    if (!pile[j].up) return null;
+    if (j > L.j && (pile[j].s !== pile[j - 1].s || pile[j].r !== pile[j - 1].r - 1)) return null;
+  }
+  return pile.slice(L.j);
+}
+function canDrop(cards, to){
+  var g = S[S.mode], dst = pileOf(g, to), c = cards[0], top = dst[dst.length - 1];
+  if (S.mode === 'k'){
+    if (to.p === 'f') return cards.length === 1 && (top ? (top.s === c.s && top.r === c.r - 1) : c.r === 1);
+    return top ? (top.up && isRed(top.s) !== isRed(c.s) && top.r === c.r + 1) : c.r === 13;
+  }
+  return !top || (top.up && top.r === c.r + 1);
+}
+function move(L, to){
+  var g = S[S.mode];
+  snap();
+  var src = pileOf(g, L), mv = src.splice(L.j), dst = pileOf(g, to);
+  Array.prototype.push.apply(dst, mv);
+  if (L.p === 't' && src.length) src[src.length - 1].up = true;
+  g.moves++;
+  if (S.mode === 's') sSweep(g, [to.i]);
+  after();
+}
+function after(){
+  var g = S[S.mode];
+  if (!g.won){
+    if (S.mode === 'k' && g.f.reduce(function(a, p){ return a + p.length; }, 0) === 52) g.won = true;
+    if (S.mode === 's' && g.done.length === 8) g.won = true;
+    if (g.won) S.wins[S.mode]++;
+  }
+  save(); render();
+}
+function tapCard(id){
+  var L = loc[id], g = S[S.mode], i;
+  if (!L) return;
+  if (L.p === 'k'){ if (S.mode === 'k') kDraw(); else sDeal(); return; }
+  if (S.mode === 'k' && L.p === 'f') return;
+  var cards = runFor(id);
+  if (!cards){ nope([id]); return; }
+  var ids = cards.map(function(c){ return c.id; });
+  if (S.mode === 'k'){
+    if (cards.length === 1) for (i = 0; i < 4; i++) if (canDrop(cards, {p: 'f', i: i})){ move(L, {p: 'f', i: i}); return; }
+    for (i = 0; i < 7; i++) if (!(L.p === 't' && L.i === i) && g.t[i].length && canDrop(cards, {p: 't', i: i})){ move(L, {p: 't', i: i}); return; }
+    if (cards[0].r === 13 && !(L.p === 't' && L.j === 0)) for (i = 0; i < 7; i++) if (!g.t[i].length){ move(L, {p: 't', i: i}); return; }
+    nope(ids); return;
+  }
+  var same = -1, any = -1, empty = -1;
+  for (i = 0; i < 10; i++){
+    if (i === L.i) continue;
+    var p = g.t[i], top = p[p.length - 1];
+    if (!top){ if (empty < 0) empty = i; continue; }
+    if (top.up && top.r === cards[0].r + 1){ if (top.s === cards[0].s){ if (same < 0) same = i; } else if (any < 0) any = i; }
+  }
+  var dest = same >= 0 ? same : any >= 0 ? any : (L.j > 0 ? empty : -1);
+  if (dest < 0){ nope(ids); return; }
+  move(L, {p: 't', i: dest});
+}
+
+var ptr = null;
+board.addEventListener('pointerdown', function(e){
+  if (S.mode === 'm' || ptr || finT) return;
+  var c = e.target.closest('.card'), sl = e.target.closest('.slot');
+  ptr = {id: e.pointerId, x: e.clientX, y: e.clientY, card: c && c.dataset.id != null ? +c.dataset.id : null, slot: sl ? sl.dataset.slot : null, drag: false, run: null, dead: false};
+  try { board.setPointerCapture(e.pointerId); } catch (err) {}
+});
+board.addEventListener('pointermove', function(e){
+  if (!ptr || e.pointerId !== ptr.id || ptr.dead) return;
+  var dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
+  if (!ptr.drag){
+    if (dx * dx + dy * dy < 49) return;
+    var cards = ptr.card == null ? null : runFor(ptr.card);
+    if (!cards){ ptr.dead = true; return; }
+    ptr.drag = true; ptr.run = cards.map(function(c){ return c.id; });
+    ptr.run.forEach(function(id){ els[id].classList.add('drag'); });
+  }
+  ptr.run.forEach(function(id, k){
+    var el = els[id], p = pos[id];
+    el.style.transform = 'translate(' + (p.x + dx) + 'px,' + (p.y + dy) + 'px)';
+    el.style.zIndex = 9000 + k;
+  });
+});
+function endPtr(e){
+  if (!ptr || e.pointerId !== ptr.id) return;
+  var p = ptr; ptr = null;
+  if (e.type !== 'pointerup'){ render(); return; }
+  if (!p.drag){
+    if (p.dead) return;
+    if (p.card != null) tapCard(p.card);
+    else if (p.slot === 'stock' && S.mode === 'k') kDraw();
+    return;
+  }
+  var lead = pos[p.run[0]], L = loc[p.run[0]];
+  var cx = lead.x + (e.clientX - p.x) + G.cw / 2, cy = lead.y + (e.clientY - p.y) + G.ch / 2;
+  var j = Math.round((cx - G.x0 - G.cw / 2) / (G.cw + G.gap)), to = null;
+  if (j >= 0 && j < G.cols){
+    if (S.mode === 'k' && cy < G.tabY){ if (j < 4) to = {p: 'f', i: j}; }
+    else to = {p: 't', i: j};
+  }
+  var cards = runFor(p.run[0]);
+  if (to && cards && !(to.p === L.p && to.i === L.i) && canDrop(cards, to)) move(L, to);
+  else render();
+}
+board.addEventListener('pointerup', endPtr);
+board.addEventListener('pointercancel', endPtr);
+
+/* ================= Mahjong: match free tiles in pairs ================= */
+var CJK = "'PingFang TC','PingFang SC','Hiragino Sans','Microsoft JhengHei','Microsoft YaHei','Noto Sans CJK TC','Noto Sans TC',sans-serif";
+var PIP = {
+  1:[[1,1]], 2:[[1,0],[1,2]], 3:[[0,0],[1,1],[2,2]], 4:[[0,0],[2,0],[0,2],[2,2]], 5:[[0,0],[2,0],[1,1],[0,2],[2,2]],
+  6:[[0,0],[2,0],[0,1],[2,1],[0,2],[2,2]], 7:[[0,0],[2,0],[0,1],[1,1],[2,1],[0,2],[2,2]],
+  8:[[0,0],[1,0],[2,0],[0,1],[2,1],[0,2],[1,2],[2,2]], 9:[[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2]]
+};
+function face(f){
+  var o = '<svg viewBox="0 0 40 52" aria-hidden="true">', n, k;
+  var t = function(y, size, fill, txt){ return '<text x="20" y="' + y + '" font-size="' + size + '" fill="' + fill + '" text-anchor="middle" font-weight="700" font-family="' + CJK + '">' + txt + '</text>'; };
+  var corner = function(s){ return '<text x="3" y="10.5" font-size="9" fill="#5F655B" font-weight="800" font-family="Figtree,system-ui,sans-serif">' + s + '</text>'; };
+  if (f < 9){
+    n = f + 1; o += corner(n);
+    if (n === 1) o += '<circle cx="20" cy="31" r="11" fill="#1F5FA8"/><circle cx="20" cy="31" r="6.5" fill="#F6F1E3"/><circle cx="20" cy="31" r="3.2" fill="#C8372B"/>';
+    else PIP[n].forEach(function(p){
+      var cx = 11 + p[0] * 9, cy = 19 + p[1] * 12;
+      o += '<circle cx="' + cx + '" cy="' + cy + '" r="4.4" fill="' + (p[0] === 1 && p[1] === 1 ? '#C8372B' : '#1F5FA8') + '"/><circle cx="' + cx + '" cy="' + cy + '" r="1.6" fill="#F6F1E3"/>';
+    });
+  } else if (f < 18){
+    n = f - 8; o += corner(n);
+    if (n === 1) o += '<rect x="16" y="15" width="8" height="32" rx="3.5" fill="#2E8B4E"/><rect x="16" y="24" width="8" height="3" fill="#C8372B"/><rect x="16" y="35" width="8" height="3" fill="#C8372B"/>';
+    else PIP[n].forEach(function(p){
+      o += '<rect x="' + (11 + p[0] * 9 - 2.3) + '" y="' + (19 + p[1] * 12 - 5) + '" width="4.6" height="10" rx="2" fill="' + (p[0] === 1 && p[1] === 1 ? '#C8372B' : '#2E8B4E') + '"/>';
+    });
+  } else if (f < 27){
+    n = f - 17; o += corner(n) + t(30, 18, '#1C2A2B', '一二三四五六七八九'.charAt(n - 1)) + t(47, 15, '#C8372B', '萬');
+  } else if (f < 31){
+    k = f - 27; o += corner('ESWN'.charAt(k)) + t(41, 26, '#1C2A2B', '東南西北'.charAt(k));
+  } else if (f === 31) o += t(39, 28, '#C8372B', '中');
+  else if (f === 32) o += t(39, 28, '#2E8B4E', '發');
+  else if (f === 33) o += '<rect x="9" y="11" width="22" height="30" rx="3" fill="none" stroke="#1F5FA8" stroke-width="2.6"/><rect x="14" y="16" width="12" height="20" rx="1.5" fill="none" stroke="#1F5FA8" stroke-width="1.4"/>';
+  else if (f < 38){ k = f - 34; o += corner('F' + (k + 1)) + t(41, 22, '#B0308A', '梅蘭菊竹'.charAt(k)); }
+  else { k = f - 38; o += corner('S' + (k + 1)) + t(41, 22, '#C96A12', '春夏秋冬'.charAt(k)); }
+  return o + '</svg>';
+}
+var mKey = function(f){ return f < 34 ? f : f < 38 ? 'F' : 'S'; };
+function mPositions(){
+  var P = [], x, y;
+  for (y = 0; y < 9; y++) for (x = 0; x < 8; x++) P.push([x * 2, y * 2, 0]);
+  for (y = 0; y < 7; y++) for (x = 0; x < 6; x++) P.push([2 + x * 2, 2 + y * 2, 1]);
+  for (y = 0; y < 5; y++) for (x = 0; x < 4; x++) P.push([4 + x * 2, 4 + y * 2, 2]);
+  for (y = 0; y < 4; y++) for (x = 0; x < 2; x++) P.push([6 + x * 2, 5 + y * 2, 3]);
+  P.push([6, 8, 4], [8, 8, 4]);
+  return P;
+}
+var NB = null;                               // for each tile: tiles on top, to the left, to the right
+function mNbr(t){
+  var A = [], L = [], R = [], i, j;
+  for (i = 0; i < t.length; i++){
+    A.push([]); L.push([]); R.push([]);
+    for (j = 0; j < t.length; j++){
+      if (i === j || Math.abs(t[j].y - t[i].y) >= 2) continue;
+      if (t[j].z === t[i].z + 1 && Math.abs(t[j].x - t[i].x) < 2) A[i].push(j);
+      if (t[j].z === t[i].z){ if (t[j].x === t[i].x - 2) L[i].push(j); if (t[j].x === t[i].x + 2) R[i].push(j); }
+    }
+  }
+  return {A: A, L: L, R: R};
+}
+function mFree(t, i, gone){
+  var here = function(j){ return !t[j].gone && !(gone && gone[j]); };
+  if (NB.A[i].some(here)) return false;
+  return !(NB.L[i].some(here) && NB.R[i].some(here));
+}
+/* hand out faces by playing the board backwards, so every deal can be cleared */
+function mAssign(t, idxs, pairs){
+  for (var a = 0; a < 80; a++){
+    var gone = {}, live = idxs.slice(), out = {}, ok = true, ps = shuffle(pairs.slice());
+    for (var p = 0; p < ps.length; p++){
+      var fr = live.filter(function(i){ return mFree(t, i, gone); });
+      if (fr.length < 2){ ok = false; break; }
+      var x = fr.splice(rnd(fr.length), 1)[0], y = fr[rnd(fr.length)];
+      out[x] = ps[p][0]; out[y] = ps[p][1]; gone[x] = gone[y] = 1;
+      live = live.filter(function(i){ return i !== x && i !== y; });
+    }
+    if (ok) return out;
+  }
+  return null;
+}
+function mDeal(t, idxs, pairs){
+  var out = mAssign(t, idxs, pairs);
+  if (!out){
+    out = {};
+    var flat = shuffle(pairs.reduce(function(a, p){ return a.concat(p); }, []));
+    idxs.forEach(function(i, k){ out[i] = flat[k]; });
+  }
+  idxs.forEach(function(i){ t[i].f = out[i]; });
+}
+function newM(){
+  var t = mPositions().map(function(p){ return {x: p[0], y: p[1], z: p[2], f: 0, gone: false}; });
+  if (!NB) NB = mNbr(t);
+  var pairs = [], k, fl = shuffle([34, 35, 36, 37]), se = shuffle([38, 39, 40, 41]);
+  for (k = 0; k < 34; k++) pairs.push([k, k], [k, k]);
+  pairs.push([fl[0], fl[1]], [fl[2], fl[3]], [se[0], se[1]], [se[2], se[3]]);
+  mDeal(t, t.map(function(_, i){ return i; }), pairs);
+  return {tiles: t, sel: -1, moves: 0, won: false};
+}
+function mBuild(){
+  var t = S.m.tiles;
+  if (!NB) NB = mNbr(t);
+  board.innerHTML = '';
+  t.forEach(function(tl, i){
+    var d = document.createElement('div');
+    d.className = 'tile'; d.dataset.i = i; d.innerHTML = face(tl.f);
+    board.appendChild(d);
+  });
+}
+function mCounts(){
+  var t = S.m.tiles, left = 0, by = {}, pairs = 0, i;
+  for (i = 0; i < t.length; i++){
+    if (t[i].gone) continue;
+    left++;
+    if (mFree(t, i)){ var k = mKey(t[i].f); by[k] = (by[k] || 0) + 1; }
+  }
+  for (var key in by) pairs += by[key] * (by[key] - 1) / 2;
+  return {left: left, pairs: pairs};
+}
+function renderM(){
+  var g = S.m, t = g.tiles, W = board.clientWidth, H = board.clientHeight;
+  var tw = Math.max(14, Math.min(64, Math.floor(Math.min((W - 10) / 8.4, (H - 10) / (9.45 * 1.28)))));
+  var th = Math.round(tw * 1.28), lx = Math.round(tw * 0.11), ly = Math.round(tw * 0.14);
+  var ox = Math.round((W - 8 * tw) / 2) + 2 * lx, oy = Math.round((H - 9 * th) / 2) + 2 * ly;
+  board.style.setProperty('--tw', tw + 'px'); board.style.setProperty('--th', th + 'px');
+  var kids = board.children;
+  for (var i = 0; i < t.length; i++){
+    var el = kids[i], tl = t[i];
+    if (!el) continue;
+    el.style.left = (ox + tl.x * tw / 2 - tl.z * lx) + 'px';
+    el.style.top = (oy + tl.y * th / 2 - tl.z * ly) + 'px';
+    el.style.zIndex = tl.z * 1000 + tl.y * 20 + tl.x;
+    var cls = 'tile' + (tl.gone ? ' gone' : '') + (!tl.gone && !mFree(t, i) ? ' blocked' : '') + (g.sel === i ? ' sel' : '');
+    if (el.className.replace(' hint', '').replace(' nope', '') !== cls) el.className = cls;
+  }
+}
+function mTap(i){
+  var g = S.m, t = g.tiles, el = board.children[i];
+  if (t[i].gone) return;
+  if (!mFree(t, i)){
+    el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope');
+    setTimeout(function(){ el.classList.remove('nope'); }, 300);
+    return;
+  }
+  if (g.sel === i) g.sel = -1;
+  else if (g.sel >= 0 && !t[g.sel].gone && mKey(t[g.sel].f) === mKey(t[i].f)){
+    var a = g.sel; g.sel = -1;
+    snap();
+    t[a].gone = t[i].gone = true; g.moves++;
+    if (t.every(function(x){ return x.gone; })){ g.won = true; S.wins.m++; }
+  } else g.sel = i;
+  save(); render();
+}
+board.addEventListener('click', function(e){
+  if (S.mode !== 'm') return;
+  var el = e.target.closest('.tile'); if (el) mTap(+el.dataset.i);
+});
+function mHint(){
+  var t = S.m.tiles, first = {}, i;
+  for (i = 0; i < t.length; i++){
+    if (t[i].gone || !mFree(t, i)) continue;
+    var k = mKey(t[i].f);
+    if (first[k] != null){
+      [first[k], i].forEach(function(n){
+        var el = board.children[n];
+        el.classList.remove('hint'); void el.offsetWidth; el.classList.add('hint');
+        setTimeout(function(){ el.classList.remove('hint'); }, 1600);
+      });
+      return;
+    }
+    first[k] = i;
+  }
+  toast('No matches left. Try Shuffle.');
+}
+function mShuffle(){
+  var g = S.m, t = g.tiles, idxs = [], by = {}, pairs = [];
+  t.forEach(function(tl, i){ if (!tl.gone){ idxs.push(i); var k = mKey(tl.f); (by[k] = by[k] || []).push(tl.f); } });
+  if (idxs.length < 2) return;
+  snap();
+  for (var k in by){ var a = shuffle(by[k]); for (var j = 0; j + 1 < a.length; j += 2) pairs.push([a[j], a[j + 1]]); }
+  mDeal(t, idxs, pairs);
+  g.sel = -1; g.moves++;
+  mBuild(); save(); render();
+}
+
+/* ================= shared chrome ================= */
+function stats(){
+  var g = S[S.mode], a;
+  if (S.mode === 'k') a = ['Moves', g.moves, 'Stock', g.stock.length, 'Won', S.wins.k];
+  else if (S.mode === 's') a = ['Moves', g.moves, 'Sets', g.done.length + '/8', 'Won', S.wins.s];
+  else { var c = mCounts(); a = ['Tiles', c.left, 'Matches', c.pairs, 'Won', S.wins.m]; g._stuck = c.left > 0 && c.pairs === 0; }
+  for (var i = 0; i < 3; i++){
+    $('#l' + (i + 1)).textContent = a[i * 2];
+    $('#v' + (i + 1)).textContent = typeof a[i * 2 + 1] === 'number' ? fmt(a[i * 2 + 1]) : a[i * 2 + 1];
+  }
+}
+function buildBar(){
+  var h = '<button type="button" data-a="undo">Undo</button>';
+  if (S.mode === 'k') h += '<button type="button" data-a="draw"></button><button type="button" data-a="finish" class="go" hidden>Finish</button>';
+  else if (S.mode === 's') h += '<button type="button" data-a="deal"></button><button type="button" data-a="suits"></button>';
+  else h += '<button type="button" data-a="hint">Hint</button><button type="button" data-a="shuffle">Shuffle</button>';
+  bar.innerHTML = h;
+}
+function setLabel(a, text){ var b = bar.querySelector('[data-a="' + a + '"]'); if (b && !b.dataset.armed) b.textContent = text; return b; }
+function updateBar(){
+  var g = S[S.mode];
+  bar.querySelector('[data-a="undo"]').disabled = !U[S.mode].length || !!g.won;
+  if (S.mode === 'k'){
+    setLabel('draw', 'Draw ' + g.draw);
+    bar.querySelector('[data-a="finish"]').hidden = !kCanFinish(g);
+  } else if (S.mode === 's'){
+    var d = setLabel('deal', 'Deal (' + Math.ceil(g.stock.length / 10) + ')'); d.disabled = !g.stock.length;
+    setLabel('suits', g.suits + (g.suits === 1 ? ' suit' : ' suits'));
+  }
+}
+var armT = 0;
+function armed(b, fn){
+  var g = S[S.mode];
+  if (b.dataset.armed || !g.moves || g.won){ clearTimeout(armT); delete b.dataset.armed; fn(); return; }
+  var old = b.textContent;
+  b.dataset.armed = '1'; b.textContent = 'Tap again';
+  armT = setTimeout(function(){ delete b.dataset.armed; b.textContent = old; updateBar(); }, 2500);
+}
+bar.addEventListener('click', function(e){
+  var b = e.target.closest('button'); if (!b || finT) return;
+  var a = b.dataset.a, g = S[S.mode];
+  if (a === 'undo'){
+    var u = U[S.mode].pop(); if (!u) return;
+    S[S.mode] = JSON.parse(u);
+    if (S.mode === 'm') mBuild();
+    save(); render();
+  }
+  else if (a === 'draw') armed(b, function(){ S.k = newK(g.draw === 1 ? 3 : 1); U.k = []; build(); save(); render(); });
+  else if (a === 'suits') armed(b, function(){ S.s = newS(g.suits === 1 ? 2 : g.suits === 2 ? 4 : 1); U.s = []; build(); save(); render(); });
+  else if (a === 'finish') kFinish();
+  else if (a === 'deal') sDeal();
+  else if (a === 'hint') mHint();
+  else if (a === 'shuffle') mShuffle();
+});
+function veil(){
+  var v = $('#veil'), t = $('#veil-title'), s = $('#veil-sub'), b = $('#veil-btn'), g = S[S.mode], show = true;
+  if (g.won){
+    t.textContent = S.mode === 'm' ? 'Board cleared' : 'Solved';
+    s.textContent = fmt(g.moves) + ' moves';
+    b.textContent = 'Play again'; b.dataset.do = 'new';
+  } else if (S.mode === 'm' && g._stuck){
+    t.textContent = 'No matches left';
+    s.textContent = 'Shuffle the tiles that are left to keep going.';
+    b.textContent = 'Shuffle'; b.dataset.do = 'shuffle';
+  } else show = false;
+  v.hidden = !show;
+}
+$('#veil-btn').addEventListener('click', function(e){
+  if (e.currentTarget.dataset.do === 'shuffle') mShuffle(); else newGame();
+});
+function newGame(){
+  if (finT){ clearInterval(finT); finT = 0; }
+  if (S.mode === 'k') S.k = newK(S.k.draw);
+  else if (S.mode === 's') S.s = newS(S.s.suits);
+  else S.m = newM();
+  U[S.mode] = [];
+  build(); save(); render();
+}
+$('#newgame').addEventListener('click', function(e){
+  var b = e.currentTarget;
+  if (b.dataset.armed || !S[S.mode].moves || S[S.mode].won){
+    clearTimeout(armT); delete b.dataset.armed; b.textContent = 'New game'; newGame(); return;
+  }
+  b.dataset.armed = '1'; b.textContent = 'Tap again';
+  armT = setTimeout(function(){ delete b.dataset.armed; b.textContent = 'New game'; }, 2500);
+});
+function build(){
+  els = {}; board.innerHTML = '';
+  if (S.mode === 'm'){ mBuild(); return; }
+  extras = document.createElement('div'); extras.id = 'extras'; board.appendChild(extras);
+}
+function render(){
+  if (S.mode === 'm') renderM();
+  else { geo(); if (S.mode === 'k') renderK(); else renderS(); }
+  stats(); updateBar(); veil();
+}
+function setMode(m){
+  if (finT){ clearInterval(finT); finT = 0; }
+  ptr = null;
+  S.mode = m;
+  document.body.dataset.mode = m;
+  ['k', 's', 'm'].forEach(function(x){ $('#mode-' + x).setAttribute('aria-pressed', m === x); });
+  build(); buildBar(); render(); save();
+}
+['k', 's', 'm'].forEach(function(x){
+  $('#mode-' + x).addEventListener('click', function(){ if (S.mode !== x) setMode(x); });
+});
+
+function valid(d){
+  return d && (d.mode === 'k' || d.mode === 's' || d.mode === 'm') &&
+    d.k && Array.isArray(d.k.t) && d.k.t.length === 7 && Array.isArray(d.k.stock) &&
+    d.s && Array.isArray(d.s.t) && d.s.t.length === 10 && Array.isArray(d.s.done) &&
+    d.m && Array.isArray(d.m.tiles) && d.m.tiles.length === 144 && d.wins;
+}
+function start(data){
+  var saved = valid(data) ? data : store.get('qs-state', null);
+  S = valid(saved) ? saved : {mode: 'k', k: newK(1), s: newS(1), m: newM(), wins: {k: 0, s: 0, m: 0}};
+  setMode(S.mode);
+  if (window.ResizeObserver) new ResizeObserver(function(){ render(); }).observe(stage);
+  else window.addEventListener('resize', render);
+}
+var hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(function(){ return S; });
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+if ('serviceWorker' in navigator) { window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); }); }
+})();
+</script>
+</body>
+</html>
